@@ -42,12 +42,11 @@ def part_1(puzzle: PuzzleInput) -> Any:
 
 
 def count_squares_rotated(trees: list[Coord]) -> int:
-    # To make it more efficient I could find the next edge by looking only in
-    # the same row or column
     unique_trees: set[Coord] = set(trees)
     squares: set[frozenset[Coord]] = set()
     for tree in trees:
-        for other_tree in trees:
+        unique_trees.remove(tree)
+        for other_tree in unique_trees:
             if tree == other_tree:
                 continue
             vec = other_tree - tree
