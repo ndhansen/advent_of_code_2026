@@ -330,57 +330,67 @@ def recursive_parse_3(
         if isinstance(instruction, RawLocation):
             return Leaf(name=instruction.output, location=instruction.location)
         if isinstance(instruction, RawDistance) and instruction.output == start:
-            instructions[instruction.target].remove(instruction)
+            target = recursive_parse_3(instruction.target, instructions)
+            if not target:
+                continue
             return DistanceNode(
                 name=instruction.output,
                 distance=instruction.distance,
-                target=recursive_parse_3(instruction.target, instructions),
+                target=target,
             )
         if isinstance(instruction, RawDistance) and instruction.target == start:
-            instructions[instruction.output].remove(instruction)
+            target = recursive_parse_3(instruction.output, instructions)
+            if not target:
+                continue
             return DistanceNode(
                 name=instruction.target,
                 distance=-instruction.distance,
-                target=recursive_parse_3(instruction.output, instructions),
+                target=target,
             )
         if isinstance(instruction, RawBetween) and instruction.output == start:
-            instructions[instruction.first].remove(instruction)
-            instructions[instruction.second].remove(instruction)
+            first = recursive_parse_3(
+                start=instruction.first, instructions=instructions
+            )
+            second = recursive_parse_3(
+                start=instruction.second, instructions=instructions
+            )
+            if not first or not second:
+                continue
             return BetweenNode(
                 name=instruction.output,
-                first=recursive_parse_3(
-                    start=instruction.first, instructions=instructions
-                ),
-                second=recursive_parse_3(
-                    start=instruction.second, instructions=instructions
-                ),
+                first=first,
+                second=second,
             )
         if isinstance(instruction, RawBetween) and instruction.first == start:
-            instructions[instruction.output].remove(instruction)
-            instructions[instruction.second].remove(instruction)
+            og_target = recursive_parse_3(
+                start=instruction.output, instructions=instructions
+            )
+            other = recursive_parse_3(
+                start=instruction.second, instructions=instructions
+            )
+            if not og_target or not other:
+                continue
             return BeyondNode(
                 name=instruction.first,
-                og_target=recursive_parse_3(
-                    start=instruction.output, instructions=instructions
-                ),
-                other=recursive_parse_3(
-                    start=instruction.second, instructions=instructions
-                ),
+                og_target=og_target,
+                other=other,
             )
         if isinstance(instruction, RawBetween) and instruction.second == start:
-            instructions[instruction.output].remove(instruction)
-            instructions[instruction.first].remove(instruction)
+            og_target = recursive_parse_3(
+                start=instruction.output, instructions=instructions
+            )
+            other = recursive_parse_3(
+                start=instruction.first, instructions=instructions
+            )
+            if not og_target or not other:
+                continue
             return BeyondNode(
                 name=instruction.second,
-                og_target=recursive_parse_3(
-                    start=instruction.output, instructions=instructions
-                ),
-                other=recursive_parse_3(
-                    start=instruction.first, instructions=instructions
-                ),
+                og_target=og_target,
+                other=other,
             )
 
-    raise ValueError
+    return None
 
 
 def parse_puzzle_3(start: str, instructions: list[str]) -> Node:
