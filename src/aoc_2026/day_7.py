@@ -1,6 +1,7 @@
 import abc
 from typing import Any, NamedTuple, final, override
 
+import graphviz
 from aoc import Coord
 from aoc.a_star import defaultdict
 from aoc.puzzle import PuzzleInput
@@ -307,90 +308,68 @@ def parse_puzzle_2(start: str, instructions: list[str]) -> Node:
 
 def recursive_parse_3(
     start: str, instructions: dict[str, list[RawInstruction]]
-) -> Node | None:
+) -> Node:
     available = instructions[start]
-    if len(available) == 0:
-        return None
-    #
-    # if (
-    #     len(list(i for i in available if i.output == start)) == 0 and len(available) > 1
-    # ) or len(available) == 0:
-    #     import pudb
-    #
-    #     pudb.set_trace()
-    #     raise ValueError
-    #
-    # instruction = available[0]
-    # for i in available:
-    #     if i.output == start:
-    #         instruction = i
-    #         break
+    if (
+        len(list(i for i in available if i.output == start)) == 0 and len(available) > 1
+    ) or len(available) == 0:
+        import pudb
 
-    for instruction in available:
-        if isinstance(instruction, RawLocation):
-            return Leaf(name=instruction.output, location=instruction.location)
-        if isinstance(instruction, RawDistance) and instruction.output == start:
-            target = recursive_parse_3(instruction.target, instructions)
-            if not target:
-                continue
-            return DistanceNode(
-                name=instruction.output,
-                distance=instruction.distance,
-                target=target,
-            )
-        if isinstance(instruction, RawDistance) and instruction.target == start:
-            target = recursive_parse_3(instruction.output, instructions)
-            if not target:
-                continue
-            return DistanceNode(
-                name=instruction.target,
-                distance=-instruction.distance,
-                target=target,
-            )
-        if isinstance(instruction, RawBetween) and instruction.output == start:
-            first = recursive_parse_3(
-                start=instruction.first, instructions=instructions
-            )
-            second = recursive_parse_3(
-                start=instruction.second, instructions=instructions
-            )
-            if not first or not second:
-                continue
-            return BetweenNode(
-                name=instruction.output,
-                first=first,
-                second=second,
-            )
-        if isinstance(instruction, RawBetween) and instruction.first == start:
-            og_target = recursive_parse_3(
-                start=instruction.output, instructions=instructions
-            )
-            other = recursive_parse_3(
-                start=instruction.second, instructions=instructions
-            )
-            if not og_target or not other:
-                continue
-            return BeyondNode(
-                name=instruction.first,
-                og_target=og_target,
-                other=other,
-            )
-        if isinstance(instruction, RawBetween) and instruction.second == start:
-            og_target = recursive_parse_3(
-                start=instruction.output, instructions=instructions
-            )
-            other = recursive_parse_3(
-                start=instruction.first, instructions=instructions
-            )
-            if not og_target or not other:
-                continue
-            return BeyondNode(
-                name=instruction.second,
-                og_target=og_target,
-                other=other,
-            )
+        pudb.set_trace()
+        raise ValueError
 
-    return None
+    instruction = available[0]
+    for i in available:
+        if i.output == start:
+            instruction = i
+            break
+
+    if isinstance(instruction, RawLocation):
+        return Leaf(name=instruction.output, location=instruction.location)
+    if isinstance(instruction, RawDistance) and instruction.output == start:
+        target = recursive_parse_3(instruction.target, instructions)
+        return DistanceNode(
+            name=instruction.output,
+            distance=instruction.distance,
+            target=target,
+        )
+    if isinstance(instruction, RawDistance) and instruction.target == start:
+        target = recursive_parse_3(instruction.output, instructions)
+        return DistanceNode(
+            name=instruction.target,
+            distance=-instruction.distance,
+            target=target,
+        )
+    if isinstance(instruction, RawBetween) and instruction.output == start:
+        first = recursive_parse_3(start=instruction.first, instructions=instructions)
+        second = recursive_parse_3(start=instruction.second, instructions=instructions)
+        return BetweenNode(
+            name=instruction.output,
+            first=first,
+            second=second,
+        )
+    if isinstance(instruction, RawBetween) and instruction.first == start:
+        og_target = recursive_parse_3(
+            start=instruction.output, instructions=instructions
+        )
+        other = recursive_parse_3(start=instruction.second, instructions=instructions)
+        return BeyondNode(
+            name=instruction.first,
+            og_target=og_target,
+            other=other,
+        )
+    if isinstance(instruction, RawBetween) and instruction.second == start:
+        og_target = recursive_parse_3(
+            start=instruction.output, instructions=instructions
+        )
+        other = recursive_parse_3(start=instruction.first, instructions=instructions)
+        return BeyondNode(
+            name=instruction.second,
+            og_target=og_target,
+            other=other,
+        )
+
+    raise ValueError
 
 
 def parse_puzzle_3(start: str, instructions: list[str]) -> Node:
@@ -425,25 +404,68 @@ def parse_puzzle_3(start: str, instructions: list[str]) -> Node:
                 raw_instructions[i.output].remove(i)
 
     # Replace instructions that are pointless
-    # for name, instruction_list in raw_instructions.items():
-    #     potential: list[RawBetween] = []
-    #     for i in instruction_list:
-    #         if isinstance(i, RawBetween) and name == i.output:
-    #             potential.append(i)
-    #     occurrences: dict[str, int] = defaultdict(int)
-    #     for i in potential:
-    #         occurrences[i.first] += 1
-    #         occurrences[i.second] += 1
-    #     if max(occurrences.values()) == 1:
-    #         continue
-    #
-    #     if sum(occurrences.values()) != 4:
-    #         import pudb
-    #
-    #         pudb.set_trace()
-    #         print("Got complicated")
-    #     else:
-    #
+    to_remove: list[RawBetween] = []
+    for name, instruction_list in raw_instructions.items():
+        potential: list[RawBetween] = []
+        for i in instruction_list:
+            if isinstance(i, RawBetween) and name == i.output:
+                potential.append(i)
+        if len(potential) < 2:
+            continue
+        occurrences: dict[str, int] = defaultdict(int)
+        for i in potential:
+            occurrences[i.first] += 1
+            occurrences[i.second] += 1
+        if max(occurrences.values()) == 1:
+            continue
+
+        if sum(occurrences.values()) != 4:
+            import pudb
+
+            pudb.set_trace()
+            print("Got complicated")
+        else:
+            remaining: list[str] = []
+            too_large = ""
+            for o, c in occurrences.items():
+                if c == 1:
+                    remaining.append(o)
+                else:
+                    too_large = o
+            assert len(remaining) == 2
+            new_instruction = RawBetween(
+                output=name, first=remaining[0], second=remaining[1]
+            )
+            raw_instructions[name] = [new_instruction]
+            raw_instructions[remaining[0]] = [new_instruction]
+            raw_instructions[remaining[1]] = [new_instruction]
+            if too_large == "":
+                raise ValueError
+            to_remove.extend(potential)
+
+    for i in to_remove:
+        if i in raw_instructions[i.output]:
+            raw_instructions[i.output].remove(i)
+        if i in raw_instructions[i.first]:
+            raw_instructions[i.first].remove(i)
+        if i in raw_instructions[i.second]:
+            raw_instructions[i.second].remove(i)
+
+    dot = graphviz.Digraph("nodes")
+    for name, instruction_list in raw_instructions.items():
+        if len(instruction_list) > 1:
+            print(instruction_list)
+        for instruction in instruction_list:
+            dot.node(instruction.output, instruction.output)
+            if isinstance(instruction, RawBetween):
+                dot.node(instruction.first, instruction.first)
+                dot.node(instruction.second, instruction.second)
+                dot.edge(instruction.first, instruction.output)
+                dot.edge(instruction.second, instruction.output)
+            if isinstance(instruction, RawDistance):
+                dot.node(instruction.target, instruction.target)
+                dot.edge(instruction.target, instruction.output)
+    print(dot.source)
 
     return recursive_parse_3(start=start, instructions=raw_instructions)
 

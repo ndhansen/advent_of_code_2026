@@ -17,6 +17,7 @@ dependencies = [
   "scipy",
   "numpy",
   "frozendict",
+  "graphviz>=0.21",
 ]
 
 [project.optional-dependencies]
