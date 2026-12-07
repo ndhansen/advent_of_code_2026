@@ -18,6 +18,7 @@ dependencies = [
   "numpy",
   "frozendict",
   "graphviz>=0.21",
+  "z3-solver>=5.5.0.0",
 ]
 
 [project.optional-dependencies]
