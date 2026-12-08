@@ -66,7 +66,7 @@ def get_by_position(seed: str, position: int) -> str:
         inter_position = round(
             ((rel_position + 1) - iteration) * int(iteration + 1)
         )  # 0-indexed
-        new_inter_position = int(iteration + 1) - int(inter_position)
+        new_inter_position = int(iteration) - int(inter_position)
         new_position = int(iteration) + new_inter_position
     # if the iteration + inter_position is smaller than the seed length, we found the original number
     return seed[new_position]
@@ -80,16 +80,16 @@ def part_2(puzzle: PuzzleInput) -> Any:
         length=original_params.length,
     )
     current = ""
-    import pudb
-
-    pudb.set_trace()
     for i in range(
-        original_params.start, original_params.start + original_params.length
+        (params.start - 1),
+        (params.start - 1) + params.length,
     ):
-        current += get_by_position(original_params.seed, i)
-    print(current)
+        current += get_by_position(params.seed, i)
     # Given a position, which character in the original word does it reference?
     # First, which step produced that character?
     # Second, which character was at that step?
     # Repeat until we know the answer???
-    return 0
+    return current
+
+
+# 2431, had to stop partway though to go to a class and solved it on the tube lmao
