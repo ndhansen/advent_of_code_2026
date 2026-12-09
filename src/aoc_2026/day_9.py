@@ -1,7 +1,9 @@
 import enum
+import itertools
 from collections import defaultdict
 from typing import Any
 
+import z3
 from aoc import Coord, Direction
 from aoc.puzzle import PuzzleInput
 
@@ -155,8 +157,9 @@ def pretty_print(size: int, by_coord: dict[Coord, Trace]) -> None:
         print()
 
 
-def part_1(puzzle: PuzzleInput) -> Any:
-    by_trace, by_coord = parse_puzzle(lines=puzzle.lines)
+def fill_in_puzzle(
+    by_trace: dict[Trace, list[Coord]], by_coord: dict[Coord, Trace]
+) -> tuple[dict[Trace, list[Coord]], dict[Coord, Trace]]:
     old_length = len(by_trace[Trace.DAMAGED]) + 1
     while len(by_trace[Trace.DAMAGED]) < old_length:
         old_length = len(by_trace[Trace.DAMAGED])
@@ -169,6 +172,12 @@ def part_1(puzzle: PuzzleInput) -> Any:
                 to_remove.append(candidate)
         for removal in to_remove:
             by_trace[Trace.DAMAGED].remove(removal)
+    return by_trace, by_coord
+
+
+def part_1(puzzle: PuzzleInput) -> Any:
+    by_trace, by_coord = parse_puzzle(lines=puzzle.lines)
+    _, by_coord = fill_in_puzzle(by_trace, by_coord)
 
     if puzzle.test:
         pretty_print(len(puzzle.lines), by_coord)
@@ -179,5 +188,166 @@ def part_1(puzzle: PuzzleInput) -> Any:
     return score
 
 
+def opposite_direction(direction: Direction) -> Direction:
+    match direction:
+        case Direction.NORTH:
+            return Direction.SOUTH
+        case Direction.SOUTH:
+            return Direction.NORTH
+        case Direction.EAST:
+            return Direction.WEST
+        case Direction.WEST:
+            return Direction.EAST
+
+
+def z3_prefix(location: Coord) -> str:
+    return f"row_{location.row}_col_{location.col}__"
+
+
+def equation_for_known(location: Coord, traces: dict[Coord, Trace]):
+    north = z3.Bool(z3_prefix(location + Direction.NORTH) + Direction.SOUTH.value)
+    east = z3.Bool(z3_prefix(location + Direction.EAST) + Direction.WEST.value)
+    south = z3.Bool(z3_prefix(location + Direction.SOUTH) + Direction.NORTH.value)
+    west = z3.Bool(z3_prefix(location + Direction.WEST) + Direction.EAST.value)
+    match traces[location]:
+        case Trace.NORTH_SOUTH:
+            return z3.And(north, z3.Not(east), south, z3.Not(west))
+        case Trace.WEST_EAST:
+            return z3.And(z3.Not(north), east, z3.Not(south), west)
+        case Trace.NORTH_EAST:
+            return z3.And(north, east, z3.Not(south), z3.Not(west))
+        case Trace.EAST_SOUTH:
+            return z3.And(z3.Not(north), east, south, z3.Not(west))
+        case Trace.SOUTH_WEST:
+            return z3.And(z3.Not(north), z3.Not(east), south, west)
+        case Trace.WEST_NORTH:
+            return z3.And(north, z3.Not(east), z3.Not(south), west)
+        case _:
+            raise ValueError
+
+
+def equation_for_damaged(location: Coord, traces: dict[Coord, Trace]):
+    surrounding: set[Direction] = set()
+    for direction in Direction:
+        neighbor = location + direction
+        if neighbor not in traces or traces[neighbor] == Trace.OBSTRUCTION:
+            continue
+        match direction:
+            case Direction.NORTH:
+                if traces[neighbor] in {
+                    Trace.DAMAGED,
+                    Trace.SOUTH_WEST,
+                    Trace.EAST_SOUTH,
+                    Trace.NORTH_SOUTH,
+                }:
+                    surrounding.add(direction)
+            case Direction.SOUTH:
+                if traces[neighbor] in {
+                    Trace.DAMAGED,
+                    Trace.NORTH_SOUTH,
+                    Trace.NORTH_EAST,
+                    Trace.WEST_NORTH,
+                }:
+                    surrounding.add(direction)
+            case Direction.WEST:
+                if traces[neighbor] in {
+                    Trace.DAMAGED,
+                    Trace.EAST_SOUTH,
+                    Trace.NORTH_EAST,
+                    Trace.WEST_EAST,
+                }:
+                    surrounding.add(direction)
+            case Direction.EAST:
+                if traces[neighbor] in {
+                    Trace.DAMAGED,
+                    Trace.SOUTH_WEST,
+                    Trace.WEST_EAST,
+                    Trace.WEST_NORTH,
+                }:
+                    surrounding.add(direction)
+    if len(surrounding) < 2:
+        raise ValueError
+
+    equations = []
+    all_directions = set(Direction)
+    for combination in itertools.combinations(surrounding, r=2):
+        bools = []
+        for direction in combination:
+            other_location = location + direction
+            bools.append(z3.Bool(z3_prefix(location) + direction.value))
+            bools.append(
+                z3.Bool(z3_prefix(other_location) + opposite_direction(direction).value)
+            )
+
+        for direction in all_directions - set(combination):
+            # TODO: Do I need to add the falses of surrounding nodes?
+            bools.append(z3.Not(z3.Bool(z3_prefix(location) + direction.value)))
+
+        equations.append(z3.And(*bools))
+
+    return z3.Or(equations)
+
+
+def shape_from_directions(north: bool, east: bool, south: bool, west: bool) -> Trace:
+    match (north, east, south, west):
+        case (True, True, False, False):
+            return Trace.NORTH_EAST
+        case (True, False, True, False):
+            return Trace.NORTH_SOUTH
+        case (True, False, False, True):
+            return Trace.WEST_NORTH
+        case (False, True, True, False):
+            return Trace.EAST_SOUTH
+        case (False, True, False, True):
+            return Trace.WEST_EAST
+        case (False, False, True, True):
+            return Trace.SOUTH_WEST
+        case _:
+            raise ValueError
+
+
+def fill_remaining(
+    model: z3.ModelRef, damaged: list[Coord], by_coord: dict[Coord, Trace]
+) -> dict[Coord, Trace]:
+    for location in damaged:
+        north = model.eval(z3.Bool(z3_prefix(location) + Direction.NORTH.value))
+        east = model.eval(z3.Bool(z3_prefix(location) + Direction.EAST.value))
+        south = model.eval(z3.Bool(z3_prefix(location) + Direction.SOUTH.value))
+        west = model.eval(z3.Bool(z3_prefix(location) + Direction.WEST.value))
+        new_trace = shape_from_directions(
+            bool(north), bool(east), bool(south), bool(west)
+        )
+        by_coord[location] = new_trace
+    return by_coord
+
+
 def part_2(puzzle: PuzzleInput) -> Any:
-    return 0
+    by_trace, by_coord = parse_puzzle(lines=puzzle.lines)
+    by_trace, by_coord = fill_in_puzzle(by_trace, by_coord)
+    instructions = []
+    for location, trace in by_coord.items():
+        match trace:
+            case Trace.DAMAGED:
+                instructions.append(equation_for_damaged(location, traces=by_coord))
+            case Trace.OBSTRUCTION:
+                continue
+            case _:
+                instructions.append(equation_for_known(location, traces=by_coord))
+    instruction = z3.And(*instructions)
+
+    solver = z3.Solver()
+    solver.add(instruction)
+    assert solver.check() == z3.sat
+    model = solver.model()
+
+    by_coord = fill_remaining(
+        model=model, damaged=by_trace[Trace.DAMAGED], by_coord=by_coord
+    )
+
+    if puzzle.test:
+        pretty_print(len(puzzle.lines), by_coord)
+
+    score = 0
+    for loc, trace in by_coord.items():
+        score += calc_score(loc, trace)
+    return score
