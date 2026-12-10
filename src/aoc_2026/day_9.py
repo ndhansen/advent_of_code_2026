@@ -205,23 +205,81 @@ def z3_prefix(location: Coord) -> str:
 
 
 def equation_for_known(location: Coord, traces: dict[Coord, Trace]):
-    north = z3.Bool(z3_prefix(location + Direction.NORTH) + Direction.SOUTH.value)
-    east = z3.Bool(z3_prefix(location + Direction.EAST) + Direction.WEST.value)
-    south = z3.Bool(z3_prefix(location + Direction.SOUTH) + Direction.NORTH.value)
-    west = z3.Bool(z3_prefix(location + Direction.WEST) + Direction.EAST.value)
+    other_north = z3.Bool(z3_prefix(location + Direction.NORTH) + Direction.SOUTH.value)
+    other_east = z3.Bool(z3_prefix(location + Direction.EAST) + Direction.WEST.value)
+    other_south = z3.Bool(z3_prefix(location + Direction.SOUTH) + Direction.NORTH.value)
+    other_west = z3.Bool(z3_prefix(location + Direction.WEST) + Direction.EAST.value)
+    north = z3.Bool(z3_prefix(location) + Direction.NORTH.value)
+    east = z3.Bool(z3_prefix(location) + Direction.EAST.value)
+    south = z3.Bool(z3_prefix(location) + Direction.SOUTH.value)
+    west = z3.Bool(z3_prefix(location) + Direction.WEST.value)
     match traces[location]:
         case Trace.NORTH_SOUTH:
-            return z3.And(north, z3.Not(east), south, z3.Not(west))
+            return z3.And(
+                other_north,
+                z3.Not(other_east),
+                other_south,
+                z3.Not(other_west),
+                north,
+                z3.Not(east),
+                south,
+                z3.Not(west),
+            )
         case Trace.WEST_EAST:
-            return z3.And(z3.Not(north), east, z3.Not(south), west)
+            return z3.And(
+                z3.Not(other_north),
+                other_east,
+                z3.Not(other_south),
+                other_west,
+                z3.Not(north),
+                east,
+                z3.Not(south),
+                west,
+            )
         case Trace.NORTH_EAST:
-            return z3.And(north, east, z3.Not(south), z3.Not(west))
+            return z3.And(
+                other_north,
+                other_east,
+                z3.Not(other_south),
+                z3.Not(other_west),
+                north,
+                east,
+                z3.Not(south),
+                z3.Not(west),
+            )
         case Trace.EAST_SOUTH:
-            return z3.And(z3.Not(north), east, south, z3.Not(west))
+            return z3.And(
+                z3.Not(other_north),
+                other_east,
+                other_south,
+                z3.Not(other_west),
+                z3.Not(north),
+                east,
+                south,
+                z3.Not(west),
+            )
         case Trace.SOUTH_WEST:
-            return z3.And(z3.Not(north), z3.Not(east), south, west)
+            return z3.And(
+                z3.Not(other_north),
+                z3.Not(other_east),
+                other_south,
+                other_west,
+                z3.Not(north),
+                z3.Not(east),
+                south,
+                west,
+            )
         case Trace.WEST_NORTH:
-            return z3.And(north, z3.Not(east), z3.Not(south), west)
+            return z3.And(
+                other_north,
+                z3.Not(other_east),
+                z3.Not(other_south),
+                other_west,
+                north,
+                z3.Not(east),
+                z3.Not(south),
+                west,
+            )
         case _:
             raise ValueError
 
@@ -281,6 +339,14 @@ def equation_for_damaged(location: Coord, traces: dict[Coord, Trace]):
 
         for direction in all_directions - set(combination):
             # TODO: Do I need to add the falses of surrounding nodes?
+            bools.append(
+                z3.Not(
+                    z3.Bool(
+                        z3_prefix(location + direction)
+                        + opposite_direction(direction).value
+                    )
+                )
+            )  # Might as well
             bools.append(z3.Not(z3.Bool(z3_prefix(location) + direction.value)))
 
         equations.append(z3.And(*bools))
