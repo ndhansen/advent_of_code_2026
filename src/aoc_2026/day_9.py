@@ -288,6 +288,36 @@ def equation_for_damaged(location: Coord, traces: dict[Coord, Trace]):
     return z3.Or(equations)
 
 
+def hammiltonian_cycle(by_coord: dict[Coord, Trace], size: int):
+    equations = []
+    for row, col in itertools.permutations(range(size), 2):
+        location = Coord(row=row, col=col)
+        if location not in by_coord or by_coord[location] == Trace.OBSTRUCTION:
+            continue
+
+        prefix = f"n_{location.row}_{location.col}__"
+
+        if row != 0 and col != 0:
+            equations.append(z3.Not(z3.Bool(prefix + "0")))
+
+        for i in range(size - 1):
+            ors = [z3.Not(z3.Bool(prefix + str(i + 1))), z3.Bool(prefix + str(i))]
+            for direction in Direction:
+                neighbor = location + direction
+                if neighbor in by_coord and by_coord[neighbor] != Trace.OBSTRUCTION:
+                    other_node = z3.Bool(f"n_{neighbor.row}_{neighbor.col}__{i}")
+                    edge = z3.Bool(z3_prefix(location) + direction.value)
+                    edge_counterpart = z3.Bool(
+                        z3_prefix(neighbor) + opposite_direction(direction).value
+                    )
+                    ors.append(z3.And(edge, edge_counterpart, other_node))
+            equations.append(z3.Or(*ors))
+
+        equations.append(z3.Bool(prefix + str(size - 1)))
+
+    return equations
+
+
 def shape_from_directions(north: bool, east: bool, south: bool, west: bool) -> Trace:
     match (north, east, south, west):
         case (True, True, False, False):
@@ -333,6 +363,10 @@ def part_2(puzzle: PuzzleInput) -> Any:
                 continue
             case _:
                 instructions.append(equation_for_known(location, traces=by_coord))
+
+    size = sum(len(s) for s in by_trace.values())
+    size -= len(by_trace[Trace.OBSTRUCTION])
+    instructions.extend(hammiltonian_cycle(by_coord=by_coord, size=size))
     instruction = z3.And(*instructions)
 
     solver = z3.Solver()
