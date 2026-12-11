@@ -204,84 +204,136 @@ def z3_prefix(location: Coord) -> str:
     return f"row_{location.row}_col_{location.col}__"
 
 
+def get_surrounding(
+    location: Coord,
+    surrounding: set[Direction],
+    north: bool,
+    east: bool,
+    south: bool,
+    west: bool,
+) -> list:
+    expressions = []
+    if Direction.NORTH in surrounding:
+        other_north = z3.Bool(
+            z3_prefix(location + Direction.NORTH) + Direction.SOUTH.value
+        )
+        if not north:
+            other_north = z3.Not(other_north)
+        expressions.append(other_north)
+    if Direction.SOUTH in surrounding:
+        other_south = z3.Bool(
+            z3_prefix(location + Direction.SOUTH) + Direction.NORTH.value
+        )
+        if not south:
+            other_south = z3.Not(other_south)
+        expressions.append(other_south)
+    if Direction.WEST in surrounding:
+        other_west = z3.Bool(
+            z3_prefix(location + Direction.WEST) + Direction.EAST.value
+        )
+        if not west:
+            other_west = z3.Not(other_west)
+        expressions.append(other_west)
+    if Direction.EAST in surrounding:
+        other_east = z3.Bool(
+            z3_prefix(location + Direction.EAST) + Direction.WEST.value
+        )
+        if not east:
+            other_east = z3.Not(other_east)
+        expressions.append(other_east)
+    return expressions
+
+
 def equation_for_known(location: Coord, traces: dict[Coord, Trace]):
-    other_north = z3.Bool(z3_prefix(location + Direction.NORTH) + Direction.SOUTH.value)
-    other_east = z3.Bool(z3_prefix(location + Direction.EAST) + Direction.WEST.value)
-    other_south = z3.Bool(z3_prefix(location + Direction.SOUTH) + Direction.NORTH.value)
-    other_west = z3.Bool(z3_prefix(location + Direction.WEST) + Direction.EAST.value)
+    surrounding: set[Direction] = set()
+    for direction in Direction:
+        other_loc = location + direction
+        if other_loc not in traces or traces[other_loc] == Trace.OBSTRUCTION:
+            continue
+        surrounding.add(direction)
+
     north = z3.Bool(z3_prefix(location) + Direction.NORTH.value)
     east = z3.Bool(z3_prefix(location) + Direction.EAST.value)
     south = z3.Bool(z3_prefix(location) + Direction.SOUTH.value)
     west = z3.Bool(z3_prefix(location) + Direction.WEST.value)
+
+    expressions = []
     match traces[location]:
         case Trace.NORTH_SOUTH:
-            return z3.And(
-                other_north,
-                z3.Not(other_east),
-                other_south,
-                z3.Not(other_west),
-                north,
-                z3.Not(east),
-                south,
-                z3.Not(west),
+            expressions.extend(
+                [
+                    north,
+                    z3.Not(east),
+                    south,
+                    z3.Not(west),
+                ]
+            )
+            expressions.extend(
+                get_surrounding(location, surrounding, True, False, True, False)
             )
         case Trace.WEST_EAST:
-            return z3.And(
-                z3.Not(other_north),
-                other_east,
-                z3.Not(other_south),
-                other_west,
-                z3.Not(north),
-                east,
-                z3.Not(south),
-                west,
+            expressions.extend(
+                [
+                    z3.Not(north),
+                    east,
+                    z3.Not(south),
+                    west,
+                ]
+            )
+            expressions.extend(
+                get_surrounding(location, surrounding, False, True, False, True)
             )
         case Trace.NORTH_EAST:
-            return z3.And(
-                other_north,
-                other_east,
-                z3.Not(other_south),
-                z3.Not(other_west),
-                north,
-                east,
-                z3.Not(south),
-                z3.Not(west),
+            expressions.extend(
+                [
+                    north,
+                    east,
+                    z3.Not(south),
+                    z3.Not(west),
+                ]
+            )
+            expressions.extend(
+                get_surrounding(location, surrounding, True, True, False, False)
             )
         case Trace.EAST_SOUTH:
-            return z3.And(
-                z3.Not(other_north),
-                other_east,
-                other_south,
-                z3.Not(other_west),
-                z3.Not(north),
-                east,
-                south,
-                z3.Not(west),
+            expressions.extend(
+                [
+                    z3.Not(north),
+                    east,
+                    south,
+                    z3.Not(west),
+                ]
+            )
+            expressions.extend(
+                get_surrounding(location, surrounding, False, True, True, False)
             )
         case Trace.SOUTH_WEST:
-            return z3.And(
-                z3.Not(other_north),
-                z3.Not(other_east),
-                other_south,
-                other_west,
-                z3.Not(north),
-                z3.Not(east),
-                south,
-                west,
+            expressions.extend(
+                [
+                    z3.Not(north),
+                    z3.Not(east),
+                    south,
+                    west,
+                ]
+            )
+            expressions.extend(
+                get_surrounding(location, surrounding, False, False, True, True)
             )
         case Trace.WEST_NORTH:
-            return z3.And(
-                other_north,
-                z3.Not(other_east),
-                z3.Not(other_south),
-                other_west,
-                north,
-                z3.Not(east),
-                z3.Not(south),
-                west,
+            expressions.extend(
+                [
+                    north,
+                    z3.Not(east),
+                    z3.Not(south),
+                    west,
+                ]
+            )
+            expressions.extend(
+                get_surrounding(location, surrounding, True, False, False, True)
             )
         case _:
             raise ValueError
+    return z3.And(*expressions)
 
 
 def equation_for_damaged(location: Coord, traces: dict[Coord, Trace]):
@@ -338,16 +390,22 @@ def equation_for_damaged(location: Coord, traces: dict[Coord, Trace]):
             )
 
         for direction in all_directions - set(combination):
+            bools.append(z3.Not(z3.Bool(z3_prefix(location) + direction.value)))
+
             # TODO: Do I need to add the falses of surrounding nodes?
+            other_location = location + direction
+            if (
+                other_location not in traces
+                or traces[other_location] == Trace.OBSTRUCTION
+            ):
+                continue
             bools.append(
                 z3.Not(
                     z3.Bool(
-                        z3_prefix(location + direction)
-                        + opposite_direction(direction).value
+                        z3_prefix(other_location) + opposite_direction(direction).value
                     )
                 )
             )  # Might as well
-            bools.append(z3.Not(z3.Bool(z3_prefix(location) + direction.value)))
 
         equations.append(z3.And(*bools))
 
@@ -356,15 +414,17 @@ def equation_for_damaged(location: Coord, traces: dict[Coord, Trace]):
 
 def hammiltonian_cycle(by_coord: dict[Coord, Trace], size: int):
     equations = []
-    for row, col in itertools.permutations(range(size), 2):
+    for row, col in itertools.product(range(size), repeat=2):
         location = Coord(row=row, col=col)
         if location not in by_coord or by_coord[location] == Trace.OBSTRUCTION:
             continue
 
         prefix = f"n_{location.row}_{location.col}__"
 
-        if row != 0 and col != 0:
+        if row != 0 or col != 0:
             equations.append(z3.Not(z3.Bool(prefix + "0")))
+        else:
+            equations.append(z3.Bool(prefix + "0"))
 
         for i in range(size - 1):
             ors = [z3.Not(z3.Bool(prefix + str(i + 1))), z3.Bool(prefix + str(i))]
@@ -379,7 +439,7 @@ def hammiltonian_cycle(by_coord: dict[Coord, Trace], size: int):
                     ors.append(z3.And(edge, edge_counterpart, other_node))
             equations.append(z3.Or(*ors))
 
-        equations.append(z3.Bool(prefix + str(size - 1)))
+        equations.append(z3.Bool(prefix + str(size - 1)) == True)
 
     return equations
 
@@ -405,6 +465,7 @@ def shape_from_directions(north: bool, east: bool, south: bool, west: bool) -> T
 def fill_remaining(
     model: z3.ModelRef, damaged: list[Coord], by_coord: dict[Coord, Trace]
 ) -> dict[Coord, Trace]:
+    new_by_coord = by_coord.copy()
     for location in damaged:
         north = model.eval(z3.Bool(z3_prefix(location) + Direction.NORTH.value))
         east = model.eval(z3.Bool(z3_prefix(location) + Direction.EAST.value))
@@ -413,8 +474,88 @@ def fill_remaining(
         new_trace = shape_from_directions(
             bool(north), bool(east), bool(south), bool(west)
         )
-        by_coord[location] = new_trace
-    return by_coord
+        new_by_coord[location] = new_trace
+    return new_by_coord
+
+
+def get_neighbors(location: Coord, by_coord: dict[Coord, Trace]) -> tuple[Coord, Coord]:
+    n = location + Direction.NORTH
+    s = location + Direction.SOUTH
+    e = location + Direction.EAST
+    w = location + Direction.WEST
+    match by_coord[location]:
+        case Trace.NORTH_SOUTH:
+            return (n, s)
+        case Trace.WEST_EAST:
+            return (w, e)
+        case Trace.NORTH_EAST:
+            return (n, e)
+        case Trace.EAST_SOUTH:
+            return (e, s)
+        case Trace.SOUTH_WEST:
+            return (s, w)
+        case Trace.WEST_NORTH:
+            return (w, n)
+        case _:
+            raise ValueError
+
+
+def find_cycling(
+    by_coord: dict[Coord, Trace], size: int, start: Coord
+) -> set[Coord] | None:
+    """Returns a set of cycling coords, if they exist"""
+    seen = {start}
+    to_explore = list(get_neighbors(start, by_coord))
+    while to_explore:
+        current = to_explore.pop()
+        seen.add(current)
+        for neighbor in get_neighbors(current, by_coord):
+            if neighbor not in seen:
+                to_explore.append(neighbor)
+    if len(seen) == size:
+        return None
+    return seen
+
+
+def find_all_cycling(
+    by_coord: dict[Coord, Trace], size: int
+) -> list[set[Coord]] | None:
+    cycles: list[set[Coord]] = []
+    for coord, trace in by_coord.items():
+        if trace == Trace.OBSTRUCTION:
+            continue
+        exists = False
+        for cycle in cycles:
+            if coord in cycle:
+                exists = True
+                break
+        if exists:
+            continue
+        if cycle := find_cycling(by_coord, size=size, start=coord):
+            cycles.append(cycle)
+        else:
+            return None
+
+    return cycles
+
+
+def add_escape_clauses(cycle: set[Coord], by_coord: dict[Coord, Trace]):
+    equations = []
+    for location in cycle:
+        for direction in Direction:
+            neighbor = location + direction
+            if (
+                neighbor in cycle
+                or neighbor not in by_coord
+                or by_coord[neighbor] == Trace.OBSTRUCTION
+            ):
+                continue
+            current_edge = z3.Bool(z3_prefix(location) + direction.value)
+            other_edge = z3.Bool(
+                z3_prefix(neighbor) + opposite_direction(direction).value
+            )
+            equations.append(z3.And(current_edge, other_edge))
+    return z3.Or(*equations)
 
 
 def part_2(puzzle: PuzzleInput) -> Any:
@@ -432,17 +573,28 @@ def part_2(puzzle: PuzzleInput) -> Any:
 
     size = sum(len(s) for s in by_trace.values())
     size -= len(by_trace[Trace.OBSTRUCTION])
-    instructions.extend(hammiltonian_cycle(by_coord=by_coord, size=size))
-    instruction = z3.And(*instructions)
+    # size = (size // 2) + 1
+    # instructions.extend(hammiltonian_cycle(by_coord=by_coord, size=size))
 
-    solver = z3.Solver()
-    solver.add(instruction)
-    assert solver.check() == z3.sat
-    model = solver.model()
+    while True:
+        solver = z3.Solver()
+        solver.add(instructions)
 
-    by_coord = fill_remaining(
-        model=model, damaged=by_trace[Trace.DAMAGED], by_coord=by_coord
-    )
+        assert solver.check() == z3.sat
+        model = solver.model()
+
+        latest_by_coord = fill_remaining(
+            model=model, damaged=by_trace[Trace.DAMAGED], by_coord=by_coord
+        )
+        if cycles := find_all_cycling(latest_by_coord, size):
+            for cycle in cycles:
+                new_equations = add_escape_clauses(
+                    cycle=cycle, by_coord=latest_by_coord
+                )
+            instructions.append(new_equations)
+        else:
+            by_coord = latest_by_coord
+            break
 
     if puzzle.test:
         pretty_print(len(puzzle.lines), by_coord)
