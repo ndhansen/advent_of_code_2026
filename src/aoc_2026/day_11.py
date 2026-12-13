@@ -3,7 +3,7 @@ import enum
 import operator
 from collections.abc import Callable
 from functools import partial
-from typing import Any, NamedTuple, final, override
+from typing import Any, final, override
 
 from aoc.puzzle import PuzzleInput
 
@@ -82,49 +82,64 @@ class SubtractInstruction(Instruction):
         return [val]
 
 
-class CompressedNum(NamedTuple):
-    start: int
-    numbers: int
-
-
 class Operator(enum.Enum):
     GT: Callable[[int, int], bool] = operator.gt
     LT: Callable[[int, int], bool] = operator.lt
 
 
 class ModifierPlus:
-    def __init__(self, val: int) -> None:
-        self.val: int = val
+    def __init__(self, static: int) -> None:
+        self.static: int = static
 
-    def resolve(self, num: CompressedNum) -> CompressedNum:
+    def resolve(self, num: tuple[int, int]) -> tuple[int, int]:
         """
         The original instruction is either:
         - out = in + 123
         Which rearranged for "in" become:
         - in = out - 123
         """
-        return CompressedNum(start=num.start - self.val, numbers=num.numbers)
+        return (num[0] - self.static, num[1] - self.static)
 
 
 class ModifierMinus:
-    def __init__(self, val: int) -> None:
-        self.val: int = val
+    def __init__(self, static: int) -> None:
+        self.static: int = static
 
-    def resolve(self, num: CompressedNum) -> CompressedNum:
+    def resolve(self, num: tuple[int, int]) -> tuple[int, int]:
         """
         The original instruction is:
         - out = 123 - in
         Which rearranged for "in" become:
         - in = 123 - out
         """
-        return CompressedNum(start=self.val - num.start, numbers=num.numbers)
+        return (self.static - num[0], self.static - num[1])
 
 
 class ConditionalPlus:
-    def __init__(self, val: int, comparator: Operator, comparison: int) -> None:
-        self.val: int = val
+    def __init__(self, static: int, comparator: Operator, comparison: int) -> None:
+        self.static: int = static
         self.comparator: Operator = comparator
         self.comparison: int = comparison
+
+    def resolve(self, num: tuple[int, int]) -> list[tuple[int, int]]:
+        """
+        The original instruction is either:
+        - out = in + 123 if in > 456
+        Where the lefthand side can be rearranged for "in" to become:
+        - in = out - 123
+
+        Let's say our target is (-10, 30):
+        out = in + 6 if in > 6
+        - -10 -> -10, ... 6 -> 6 because we're below the GT
+        - 13 -> 7, ... 30 -> 24
+        giving us: (-10, 6) and (7, 24) for (-10, 24)
+        and for (20, 22):
+        - 20 -> 14, ..., 22, 16 for (14, 16)
+
+        Rules:
+        1. (MIN_RANGE, min(COMPARATOR, MAX_RANGE))
+        2. (max(COMPARATOR + 1, MIN_RANGE - static), MAX_RANGE - static)
+        """
 
 
 class ConditionalMinus:
@@ -133,14 +148,10 @@ class ConditionalMinus:
         self.comparator: Operator = comparator
         self.comparison: int = comparison
 
-    def resolve(self, num: CompressedNum) -> list[CompressedNum]:
+    def resolve(self, num: tuple[int, int]) -> list[tuple[int, int]]:
         """
         The original instruction is:
         - out = 123 - in if in > 456
-        Which rearranged for "in" become:
-        if 123 - out > 456: in = 123 - out
-        else:
-        - in = out
 
         Let's say our target is 6:
         out = 6 - in if in > 6
@@ -161,36 +172,64 @@ class ConditionalMinus:
         Now extending this to sequences of numbers, let's say our target is -10 to 30:
         - -10 -> 21, -9 -> 20, ..., 1 -> 10, stops working.
         - OR -10 -> -10, ... -> 8 -> 8
-        So the generic stopping point is right above 9, the comparison. And (-10, 40) would be transformed in to (10, 12)
-        And for the part outside the matching range we have from the lower bound up to 9, so (-10, 20)
-        Combine these for (-10, 32)
+        So the generic stopping point is right above 9, the comparison. And (-10, 30) would be transformed in to (10, 21)
+        And for the part outside the matching range we have from the lower bound up to 9, so (-10, 9)
+        Combine these for (-10, 21)
         So I think: (11 - 10) up until the start of the incoming range, combined with the component outside the range
 
         Same extension for:
         out = 6 - in if in > 6
         - -10 -> 16, -9 -> 15, ..., -1 -> 7, 0 -> 0, 1 -> 1, ..., 6 -> 6
         - OR -10 -> -10, ..., 6 -> 6
-        Now we have two splits: One where `in` > 6 for (7, 10,), one where `in` == `out` and `in < 6` for (0, 7), combined (0, 17)
-        And we have a second variation, for (-10, 17), combined with the above (-10, 27)
+        Now we have two splits: One where `in` > 6 for (7, 16), one where `in` == `out` and `in < 6` for (0, 6), combined (0, 16)
+        And we have a second variation, for (-10, 6), combined with the above (-10, 16)
         So I think I have to combine the component outside the matching comparator with (from (6-7) to the start of the range.
+        Rules for GT:
+        1. (MIN_RANGE, min(COMPARATOR, MAX_RANGE)) if MIN_RANGE <= COMPARATOR
+        2. (max(static - MAX_RANGE, COMPARATOR + 1), max(COMPARATOR + 1, static - MIN_RANGE)) if MAX_RANGE > COMPARATOR
+        out = 6 - in if in > -600 for (-10, 30)
+        - 30 -> -24, ... -10 -> 16,
 
         Now with less than:
         out = 11 - in if in < 9
         - not possible up until: 3 -> 8, 4 -> 7, ..., 8 -> 3, SPLIT, 9 -> 9, ...30 -> 30
-        Now we have (3, 28), and technically a crossover happened in between but didn't affect the numbers
+        Now we have (3, 30), and technically a crossover happened in between but didn't affect the numbers, meaning (3, 30)
         But it didn't work up until 11 - (9 - 1)
+
+        Let's try (-40, 30):
+        out = 6 - in if in < 6
+        So, 6 onwards not matching means (6, 30)
+        - OR: 30 -> -24, ..., 1 -> 5
+        Rules for LT:
+        1. (max(COMPARATOR, MIN_RANGE), MAX_RANGE) if MAX_RANGE >= COMPARATOR
+        2. WRONG: (max(static - MAX_RANGE, static - MIN_RANGE), min(COMPARATOR - 1, MAX_RANGE + static))
         """
-        num_in = self.static - num.start
-        if not self.comparator.value(num_in, self.comparison) and self.comparator.value(
-            num.start, self.comparison
-        ):
-            return []
-        valid: list[CompressedNum] = []
-        if self.comparator.value(num_in, self.comparison):
-            valid.append(CompressedNum(start=num_in, numbers=1))
-        if not self.comparator.value(num.start, self.comparison):
-            valid.append(num)
+        valid: list[tuple[int, int]] = []
+        if self.comparator == Operator.GT:
+            if num[0] <= self.comparison:
+                valid.append((num[0], min(self.comparison, num[1])))
+            upper_end = min(self.static - num[0], num[1])
+            if upper_end >= self.comparison + 1:
+                valid.append((self.comparison + 1, upper_end))
+        else:
+            if self.comparison <= num[1]:
+                valid.append((max(self.comparison, num[0]), num[1]))
+            lower_end = max(self.static - num[1], num[0])
+            if lower_end <= self.comparison - 1:
+                valid.append((lower_end, self.comparison - 1))
         return valid
+
+        # num_in = self.static - num.start
+        # if not self.comparator.value(num_in, self.comparison) and self.comparator.value(
+        #     num.start, self.comparison
+        # ):
+        #     return []
+        # valid: list[CompressedNum] = []
+        # if self.comparator.value(num_in, self.comparison):
+        #     valid.append(CompressedNum(start=num_in, numbers=1))
+        # if not self.comparator.value(num.start, self.comparison):
+        #     valid.append(num)
+        # return valid
 
 
 def parse_puzzle(lines: list[str]) -> list[Instruction]:
