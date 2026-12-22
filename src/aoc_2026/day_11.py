@@ -193,7 +193,8 @@ class ConsolidatedInstruction:
             if num[1] >= self.comparison:
                 valid.append((max(int(self.comparison), num[0]), num[1]))
             if self.negative_in:
-                lower = self.static - min(self.comparison, num[1])
+                # lower = self.static - min(self.comparison, num[1])
+                lower = self.static - num[1]
                 upper = self.static - num[0]
                 if lower < self.comparison:
                     valid.append((int(lower), upper))
@@ -271,9 +272,6 @@ def part_2(puzzle: PuzzleInput) -> Any:
     cond = ConsolidatedInstruction(
         static=6, comparator=Operator.LT, comparison=6, negative_in=True
     )
-    import pudb
-
-    pudb.set_trace()
     test_condition(cond, target=(-10, 30), nums_in=[(-24, 30)])
 
     # out = 6 - in if in > 600
@@ -304,7 +302,7 @@ def part_2(puzzle: PuzzleInput) -> Any:
     cond = ConsolidatedInstruction(
         static=2, comparator=Operator.LT, comparison=6, negative_in=True
     )
-    test_condition(cond, target=(5, 30), nums_in=[(-3, -3), (6, 30)])
+    test_condition(cond, target=(5, 30), nums_in=[(-28, -3), (6, 30)])
 
     # out = 2 - in if in > 6
     cond = ConsolidatedInstruction(
@@ -320,11 +318,9 @@ def part_2(puzzle: PuzzleInput) -> Any:
 
     # out = 4769 - in if in < 2385
     cond = ConsolidatedInstruction(
-        static=4769, comparator=Operator.LT, comparison=6, negative_in=True
+        static=4769, comparator=Operator.LT, comparison=2385, negative_in=True
     )
     test_condition(cond, target=(2385, 2385), nums_in=[(2384, 2385)])
-
-    print("Minus tests passed")
 
     # out = 6 + in if in > 6
     cond = ConsolidatedInstruction(static=6, comparator=Operator.GT, comparison=6)
@@ -362,38 +358,10 @@ def part_2(puzzle: PuzzleInput) -> Any:
     cond = ConsolidatedInstruction(static=2, comparator=Operator.GT, comparison=6)
     test_condition(cond, target=(5, 9), nums_in=[(5, 7)])
 
-    print("Plus tests passed")
-
-    old_instructions = parse_puzzle(puzzle.lines)
     instructions = parse_puzzle_2(puzzle.lines)
     targets = CompactList()
     targets.append(2026, 2026)
 
-    i = 0
-    location_ids = {2026}
-    per_step: dict[int, set[int]] = {}
-    for instruction in reversed(old_instructions):
-        new_loc_ids: set[int] = set()
-        for location_id in location_ids:
-            new_loc_ids.update(instruction.resolve_both(location_id))
-        # real_loc_ids: set[int] = set()
-        # for location_id in new_loc_ids:
-        #     if instruction.resolve(location_id) in location_ids:
-        #         real_loc_ids.add(location_id)
-        #     else:
-        #         print(f"{i}: Found wrong number: {location_id}")
-        location_ids = new_loc_ids
-        per_step[i] = location_ids.copy()
-        if puzzle.test:
-            print(sorted(location_ids))
-        else:
-            print(i, len(location_ids))
-        i += 1
-
-    i = 0
-    import pudb
-
-    pudb.set_trace()
     for instruction in reversed(instructions):
         new_targets: list[tuple[int, int]] = []
         for location_id in targets.numbers:
@@ -401,13 +369,4 @@ def part_2(puzzle: PuzzleInput) -> Any:
         targets = CompactList()
         for start, end in new_targets:
             targets.append(start, end)
-        print(i)
-        if puzzle.test:
-            print("Old:")
-            print(sorted(per_step[i]))
-            print("New:")
-            print(targets.numbers)
-        else:
-            print(len(targets))
-        i += 1
     return len(targets)
