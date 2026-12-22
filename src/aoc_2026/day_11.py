@@ -370,3 +370,6 @@ def part_2(puzzle: PuzzleInput) -> Any:
         for start, end in new_targets:
             targets.append(start, end)
     return len(targets)
+
+
+# Came 9935th, despite finishing it 11 days after the puzzle was posted. Took me forever to correctly handle all possible edge cases
