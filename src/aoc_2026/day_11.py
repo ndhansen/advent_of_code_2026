@@ -274,7 +274,7 @@ def part_2(puzzle: PuzzleInput) -> Any:
     import pudb
 
     pudb.set_trace()
-    test_condition(cond, target=(-10, 30), nums_in=[(1, 30)])
+    test_condition(cond, target=(-10, 30), nums_in=[(-24, 30)])
 
     # out = 6 - in if in > 600
     cond = ConsolidatedInstruction(
