@@ -154,8 +154,8 @@ def compute_base_layer(
     rooms: dict[RoomName, RoomRecurse],
     base_exits: RawExits,
     size: int,
-) -> dict[RoomName, list[tuple[Coord, Coord, Steps]]]:
-    baselayer: dict[RoomName, list[tuple[Coord, Coord, Steps]]] = defaultdict(list)
+) -> dict[RoomName, set[tuple[Coord, Coord, Steps]]]:
+    baselayer: dict[RoomName, set[tuple[Coord, Coord, Steps]]] = defaultdict(set)
 
     edges: list[tuple[Coord, Direction]] = []
     for row in range(size):
@@ -182,10 +182,10 @@ def compute_base_layer(
                     if (current_coord, exit_direction) in seen:
                         continue
                     if (current_coord, exit_direction) in targets:
-                        baselayer[room_name].append(
+                        baselayer[room_name].add(
                             (edge, current_coord, current_cost + cost)
                         )
-                        baselayer[room_name].append(
+                        baselayer[room_name].add(
                             (current_coord, edge, current_cost + cost)
                         )
                         seen.add((current_coord, exit_direction))
@@ -195,7 +195,7 @@ def compute_base_layer(
                         (
                             current_coord + exit_direction,
                             exit_direction.opposite(),
-                            current_cost + cost,
+                            current_cost + cost + 1,
                         )
                     )
     return baselayer
@@ -214,7 +214,6 @@ def part_1(puzzle: PuzzleInput) -> Any:
     size = 5 if puzzle.test else 19
     exits = compute_all_exits(room_maps=room_maps, size=size)
     base_layer = compute_base_layer(rooms=recursive_maps, base_exits=exits, size=size)
-    # TODO: A path from left to right should exist with cost 40
     return 0
 
 
